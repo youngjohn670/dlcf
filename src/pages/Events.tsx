@@ -6,7 +6,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { Calendar, MapPin, Clock } from "lucide-react";
 
 const fallbackEvents = [
-  { id: "1", title: "Sunday Worship Service", event_date: "2026-03-08T09:00:00", location: "Main Sanctuary", description: "Join us for praise, worship, and a powerful message from God's Word." },
+  { id: "1", title: "Sunday Worship Service", event_date: "2026-03-08T08:00:00", location: "Main Sanctuary", description: "Join us for praise, worship, and a powerful message from God's Word." },
   { id: "2", title: "Youth Conference 2026", event_date: "2026-03-20T09:00:00", location: "Fellowship Hall", description: "Three days of worship, teaching, and fellowship for young believers." },
   { id: "3", title: "Easter Celebration", event_date: "2026-04-05T10:00:00", location: "Main Sanctuary", description: "Celebrate the resurrection of our Lord Jesus Christ." },
   { id: "4", title: "Women's Prayer Retreat", event_date: "2026-04-18T09:00:00", location: "Conference Center", description: "A weekend of prayer, fellowship, and spiritual renewal for women." },

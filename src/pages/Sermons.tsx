@@ -5,21 +5,29 @@ import PageHero from "@/components/shared/PageHero";
 import { supabase } from "@/integrations/supabase/client";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { youtubeId, youtubeThumbnail } from "@/lib/youtube";
 import { Play, Headphones, Video, Search } from "lucide-react";
 
 type MediaType = "all" | "video" | "audio";
 
-
+const fallbackSermons = [
+  { id: "1", title: "Walking by Faith", speaker: "Pastor James", date_preached: "2026-03-02", sermon_type: "video", tags: ["Faith", "Trust"], description: "A powerful message about trusting God in uncertain times." },
+  { id: "2", title: "The Power of Prayer", speaker: "Minister Grace", date_preached: "2026-02-23", sermon_type: "audio", tags: ["Prayer", "Devotion"], description: "Discover how prayer transforms your relationship with God." },
+  { id: "3", title: "Leadership God's Way", speaker: "Pastor James", date_preached: "2026-02-16", sermon_type: "video", tags: ["Leadership", "Ministry"], description: "Biblical principles for servant leadership." },
+  { id: "4", title: "Grace Upon Grace", speaker: "Pastor James", date_preached: "2026-02-09", sermon_type: "audio", tags: ["Grace", "Salvation"], description: "Understanding the depths of God's unmerited favor." },
+  { id: "5", title: "The Armor of God", speaker: "Brother David", date_preached: "2026-02-02", sermon_type: "video", tags: ["Spiritual Warfare"], description: "Equipping yourself for spiritual battles." },
+  { id: "6", title: "Joy in the Journey", speaker: "Minister Grace", date_preached: "2026-01-26", sermon_type: "audio", tags: ["Joy", "Christian Living"], description: "Finding true joy regardless of circumstances." },
+];
 
 const Sermons = () => {
   const [sermons, setSermons] = useState<any[]>([]);
   const [filter, setFilter] = useState<MediaType>("all");
   const [search, setSearch] = useState("");
-  const [playingId, setPlayingId] = useState<string | null>(null);
+  const [playing, setPlaying] = useState<string | null>(null);
 
   useEffect(() => {
     supabase.from("sermons").select("*").order("date_preached", { ascending: false }).then(({ data }) => {
-      setSermons(data || []);
+      setSermons(data && data.length > 0 ? data : fallbackSermons);
     });
   }, []);
 
@@ -30,20 +38,6 @@ const Sermons = () => {
       (s.tags || []).some((t: string) => t.toLowerCase().includes(search.toLowerCase()));
     return matchType && matchSearch;
   });
-
-  const getYouTubeId = (url: string) => {
-    try {
-      const parsed = new URL(url);
-      if (parsed.hostname.includes("youtu.be")) return parsed.pathname.slice(1).split("/")[0];
-      if (parsed.hostname.includes("youtube.com")) return parsed.searchParams.get("v") || parsed.pathname.match(/\/(?:embed|shorts|live)\/([^/?]+)/)?.[1] || null;
-    } catch { return null; }
-    return null;
-  };
-
-  const getYoutubeEmbed = (url: string) => {
-    const id = getYouTubeId(url);
-    return id ? `https://www.youtube-nocookie.com/embed/${id}?autoplay=1&rel=0` : null;
-  };
 
   return (
     <PageLayout>
@@ -71,20 +65,22 @@ const Sermons = () => {
               <motion.div key={sermon.id} initial={{ opacity: 0, y: 20 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }} transition={{ delay: i * 0.05 }}
                 className="group rounded-xl bg-card border border-border overflow-hidden hover:border-accent hover:shadow-gold transition-all">
                 <div className="aspect-video bg-secondary flex items-center justify-center relative overflow-hidden">
-                  {sermon.sermon_type === "video" && sermon.video_url && getYoutubeEmbed(sermon.video_url) ? (
-                    playingId === sermon.id ? (
-                      <iframe src={getYoutubeEmbed(sermon.video_url)!} className="w-full h-full" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowFullScreen title={sermon.title} />
-                    ) : (
-                      <button type="button" onClick={() => setPlayingId(sermon.id)} className="relative w-full h-full group/thumb" aria-label={`Play ${sermon.title}`}>
-                        <img src={sermon.thumbnail || `https://img.youtube.com/vi/${getYouTubeId(sermon.video_url)}/hqdefault.jpg`} alt={`${sermon.title} YouTube thumbnail`} className="w-full h-full object-cover" loading="lazy" />
-                        <span className="absolute inset-0 flex items-center justify-center bg-black/20 group-hover/thumb:bg-black/35 transition-colors"><span className="rounded-full bg-accent text-accent-foreground p-4 shadow-lg"><Play className="h-7 w-7 fill-current" /></span></span>
+                  {(() => {
+                    const id = sermon.video_url ? youtubeId(sermon.video_url) : null;
+                    if (!id) {
+                      const Icon = sermon.sermon_type === "video" ? Play : Headphones;
+                      return <Icon className="h-12 w-12 text-muted-foreground/30" />;
+                    }
+                    if (playing === sermon.id) {
+                      return <iframe src={`https://www.youtube.com/embed/${id}?autoplay=1&playsinline=1`} className="w-full h-full" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowFullScreen title={sermon.title} />;
+                    }
+                    return (
+                      <button type="button" onClick={() => setPlaying(sermon.id)} aria-label={`Play ${sermon.title}`} className="absolute inset-0">
+                        <img src={sermon.thumbnail || youtubeThumbnail(id)} alt="" className="w-full h-full object-cover" />
+                        <Play className="absolute inset-0 m-auto h-14 w-14 rounded-full bg-primary/80 p-3 text-primary-foreground" />
                       </button>
-                    )
-                  ) : sermon.sermon_type === "video" ? (
-                    <Play className="h-12 w-12 text-muted-foreground/30 group-hover:text-accent group-hover:scale-110 transition-all" />
-                  ) : (
-                    <Headphones className="h-12 w-12 text-muted-foreground/30 group-hover:text-accent group-hover:scale-110 transition-all" />
-                  )}
+                    );
+                  })()}
                   <span className="absolute top-3 right-3 px-2 py-1 rounded-full bg-primary/80 text-primary-foreground text-xs font-medium capitalize">
                     {sermon.sermon_type}
                   </span>
@@ -94,7 +90,7 @@ const Sermons = () => {
                   <p className="text-sm text-muted-foreground mb-2">{sermon.speaker} • {sermon.date_preached}</p>
                   <p className="text-sm text-muted-foreground mb-3 line-clamp-2">{sermon.description}</p>
                   {sermon.audio_url && sermon.sermon_type === "audio" && (
-                    <audio controls className="w-full mb-3">
+                    <audio controls preload="metadata" className="w-full mb-3">
                       <source src={sermon.audio_url} />
                     </audio>
                   )}

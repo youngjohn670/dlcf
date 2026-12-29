@@ -24,8 +24,9 @@ const Navbar = () => {
       <div className="container mx-auto px-4 flex items-center h-16 md:h-20 gap-6">
         <Link to="/" className="flex items-center gap-2 group shrink-0">
           <img src={dlcfLogo} alt="DLCF Logo" className="h-10 w-10 object-contain" />
-          <span className="text-primary-foreground group-hover:text-accent transition-colors font-serif font-medium text-base text-left whitespace-nowrap">
-            DLCF, Fuw
+          <span className="flex flex-col whitespace-nowrap">
+            <span className="text-primary-foreground group-hover:text-accent transition-colors font-serif font-medium text-base leading-tight">DLCF, FUW</span>
+            <span className="text-primary-foreground/70 text-[11px] italic leading-tight">...raising saintly intellectuals...</span>
           </span>
         </Link>
 

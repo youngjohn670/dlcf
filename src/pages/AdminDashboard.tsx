@@ -1,3 +1,7 @@
+import { uploadFile } from "@/lib/upload";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { contentFields, fetchContent } from "@/lib/content";
+import { youtubeId, youtubeThumbnail } from "@/lib/youtube";
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
@@ -11,9 +15,10 @@ import {
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 
-type Tab = "sermons" | "books" | "library" | "events" | "leaders" | "streams" | "notifications";
+type Tab = "admins" | "pages" | "sermons" | "books" | "library" | "events" | "leaders" | "streams" | "notifications";
 
 const tabs: { key: Tab; label: string; icon: typeof Video }[] = [
+  { key: "pages", label: "Pages", icon: Church },
   { key: "sermons", label: "Sermons", icon: Video },
   { key: "books", label: "Books", icon: BookOpen },
   { key: "library", label: "Library", icon: GraduationCap },
@@ -24,10 +29,10 @@ const tabs: { key: Tab; label: string; icon: typeof Video }[] = [
 ];
 
 const AdminDashboard = () => {
-  const { user, isAdmin, loading, signOut } = useAuth();
+  const { user, isAdmin, isSuperAdmin, loading, signOut } = useAuth();
   const navigate = useNavigate();
   const { toast } = useToast();
-  const [activeTab, setActiveTab] = useState<Tab>("sermons");
+  const [activeTab, setActiveTab] = useState<Tab>("pages");
 
   useEffect(() => {
     if (!loading && (!user || !isAdmin)) {
@@ -48,6 +53,8 @@ const AdminDashboard = () => {
 
   if (!user || !isAdmin) return null;
 
+  const visibleTabs = isSuperAdmin ? [...tabs, { key: "admins" as Tab, label: "Admins", icon: Users }] : tabs;
+
   return (
     <div className="min-h-screen bg-background flex">
       {/* Sidebar */}
@@ -59,7 +66,7 @@ const AdminDashboard = () => {
           </div>
         </div>
         <nav className="flex-1 p-3 space-y-1">
-          {tabs.map((tab) => (
+          {visibleTabs.map((tab) => (
             <button
               key={tab.key}
               onClick={() => setActiveTab(tab.key)}
@@ -83,7 +90,7 @@ const AdminDashboard = () => {
 
       {/* Mobile nav */}
       <div className="lg:hidden fixed bottom-0 left-0 right-0 bg-card border-t border-border z-50 flex overflow-x-auto">
-        {tabs.map((tab) => (
+        {visibleTabs.map((tab) => (
           <button
             key={tab.key}
             onClick={() => setActiveTab(tab.key)}
@@ -108,6 +115,8 @@ const AdminDashboard = () => {
           </div>
         </div>
 
+        {activeTab === "admins" && isSuperAdmin && <AdminsManager />}
+        {activeTab === "pages" && <PagesManager />}
         {activeTab === "sermons" && <SermonsManager />}
         {activeTab === "books" && <BooksManager />}
         {activeTab === "library" && <LibraryManager />}
@@ -149,59 +158,116 @@ function useCrud(table: "sermons" | "books" | "library_resources" | "events" | "
   return { items, loading, remove, refetch: fetchData };
 }
 
+// === Admin approvals (super admin only) ===
+function AdminsManager() {
+  const [accounts, setAccounts] = useState<any[]>([]);
+  const { toast } = useToast();
+  const load = async () => {
+    const { data, error } = await (supabase as any).rpc("list_admin_accounts");
+    if (error) toast({ title: "Error", description: error.message, variant: "destructive" });
+    else setAccounts(data ?? []);
+  };
+  useEffect(() => { load(); }, []);
+
+  const change = async (request: PromiseLike<{ error: any }>) => {
+    const { error } = await request;
+    if (error) toast({ title: "Error", description: error.message, variant: "destructive" });
+    load();
+  };
+
+  return (
+    <div className="space-y-3 max-w-2xl">
+      {accounts.map((a) => (
+        <div key={`${a.user_id}-${a.role}`} className="bg-card border border-border rounded-xl p-4 flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <p className="font-medium text-foreground truncate">{a.full_name || a.email}</p>
+            <p className="text-sm text-muted-foreground truncate">{a.email} • {a.role === "super_admin" ? "Super admin" : a.role ? "Admin" : "Waiting for approval"}</p>
+          </div>
+          {!a.role && <Button size="sm" onClick={() => change(supabase.from("user_roles").insert({ user_id: a.user_id, role: "media_admin" }))}>Approve</Button>}
+          {a.role && a.role !== "super_admin" && <Button size="sm" variant="outline" onClick={() => change(supabase.from("user_roles").delete().eq("user_id", a.user_id))}>Remove access</Button>}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// === Pages Manager ===
+function PagesManager() {
+  const queryClient = useQueryClient();
+  const { data, isLoading } = useQuery({ queryKey: ["content"], queryFn: fetchContent });
+  const [edits, setEdits] = useState<Record<string, string>>({});
+  const { toast } = useToast();
+
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const rows = Object.entries(edits).map(([key, value]) => ({ key, value }));
+    if (!rows.length) return;
+    const { error } = await (supabase as any).from("site_content").upsert(rows);
+    if (error) return toast({ title: "Error", description: error.message, variant: "destructive" });
+    await queryClient.invalidateQueries({ queryKey: ["content"] });
+    setEdits({});
+    toast({ title: "Changes saved" });
+  };
+
+  if (isLoading) return <p className="text-muted-foreground">Loading...</p>;
+
+  return (
+    <form onSubmit={save} className="bg-card border border-border rounded-xl p-6 space-y-4 max-w-2xl">
+      {contentFields.map(([key, label, fallback]) => (
+        <label key={key} className="block text-sm font-medium text-foreground space-y-1">
+          <span>{label}</span>
+          <Textarea rows={fallback.length > 60 ? 4 : 1} className="min-h-0" value={edits[key] ?? data?.[key] ?? fallback} onChange={(e) => setEdits({ ...edits, [key]: e.target.value })} />
+        </label>
+      ))}
+      <Button type="submit" className="bg-accent text-accent-foreground"><Save className="h-4 w-4 mr-2" /> Save changes</Button>
+    </form>
+  );
+}
+
 // === Sermons Manager ===
 function SermonsManager() {
   const { items, loading, remove, refetch } = useCrud("sermons");
   const [showForm, setShowForm] = useState(false);
-  const [uploading, setUploading] = useState(false);
+  const [form, setForm] = useState({ title: "", speaker: "", description: "", sermon_type: "video", video_source: "youtube", video_url: "", audio_url: "", tags: "" });
   const [audioFile, setAudioFile] = useState<File | null>(null);
-  const [form, setForm] = useState({ title: "", speaker: "", description: "", sermon_type: "video", video_url: "", audio_url: "", tags: "", date_preached: new Date().toISOString().slice(0, 10), is_featured: false });
+  const [saving, setSaving] = useState(false);
   const { toast } = useToast();
-
-  const getYouTubeId = (url: string) => {
-    try {
-      const parsed = new URL(url);
-      if (parsed.hostname.includes("youtu.be")) return parsed.pathname.slice(1).split("/")[0];
-      if (parsed.hostname.includes("youtube.com")) return parsed.searchParams.get("v") || parsed.pathname.match(/\/(?:embed|shorts|live)\/([^/?]+)/)?.[1] || null;
-    } catch { return null; }
-    return null;
+  const videoId = youtubeId(form.video_url);
+  const fail = (description: string) => {
+    setSaving(false);
+    toast({ title: "Error", description, variant: "destructive" });
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setUploading(true);
-    let audioUrl = form.audio_url;
-    try {
-      if (form.sermon_type === "audio") {
-        if (!audioFile && !audioUrl) throw new Error("Choose an audio file to upload.");
-        if (audioFile) {
-          const safeName = audioFile.name.replace(/[^a-zA-Z0-9._-]/g, "-");
-          const path = `sermons/${Date.now()}-${safeName}`;
-          const { error: uploadError } = await supabase.storage.from("media").upload(path, audioFile, { upsert: false, contentType: audioFile.type || "audio/mpeg" });
-          if (uploadError) throw uploadError;
-          const { data } = supabase.storage.from("media").getPublicUrl(path);
-          audioUrl = data.publicUrl;
-        }
-      }
-      const youtubeId = form.sermon_type === "video" ? getYouTubeId(form.video_url) : null;
-      if (form.sermon_type === "video" && !youtubeId) throw new Error("Enter a valid YouTube video, Shorts, or live link.");
-      const { error } = await supabase.from("sermons").insert({
-        title: form.title.trim(), speaker: form.speaker.trim(), description: form.description.trim(),
-        sermon_type: form.sermon_type, video_source: form.sermon_type === "video" ? "youtube" : null,
-        video_url: form.sermon_type === "video" ? form.video_url.trim() : null,
-        thumbnail: youtubeId ? `https://img.youtube.com/vi/${youtubeId}/hqdefault.jpg` : null,
-        audio_url: form.sermon_type === "audio" ? audioUrl : null,
-        tags: form.tags.split(",").map(t => t.trim()).filter(Boolean),
-        date_preached: form.date_preached, is_featured: form.is_featured,
-      });
-      if (error) throw error;
-      toast({ title: "Sermon added successfully" });
-      setShowForm(false); setAudioFile(null);
-      setForm({ title: "", speaker: "", description: "", sermon_type: "video", video_url: "", audio_url: "", tags: "", date_preached: new Date().toISOString().slice(0, 10), is_featured: false });
+    const isVideo = form.sermon_type === "video";
+    if (isVideo && !videoId) return fail("Paste a valid YouTube link");
+    if (!isVideo && !audioFile) return fail("Choose an audio file");
+    setSaving(true);
+    let audio_url: string | null = null;
+    if (!isVideo && audioFile) {
+      const path = `sermons/${crypto.randomUUID()}.${audioFile.name.split(".").pop()}`;
+      const upload = await supabase.storage.from("media").upload(path, audioFile);
+      if (upload.error) return fail(upload.error.message);
+      audio_url = supabase.storage.from("media").getPublicUrl(path).data.publicUrl;
+    }
+    const { error } = await supabase.from("sermons").insert({
+      ...form,
+      video_source: isVideo ? "youtube" : null,
+      video_url: isVideo ? form.video_url.trim() : null,
+      thumbnail: isVideo ? youtubeThumbnail(videoId!) : null,
+      audio_url,
+      tags: form.tags.split(",").map(t => t.trim()).filter(Boolean),
+    });
+    setSaving(false);
+    if (error) toast({ title: "Error", description: error.message, variant: "destructive" });
+    else {
+      toast({ title: "Sermon added!" });
+      setShowForm(false);
+      setAudioFile(null);
+      setForm({ title: "", speaker: "", description: "", sermon_type: "video", video_source: "youtube", video_url: "", audio_url: "", tags: "" });
       refetch();
-    } catch (error: any) {
-      toast({ title: "Unable to save sermon", description: error.message, variant: "destructive" });
-    } finally { setUploading(false); }
+    }
   };
 
   return (
@@ -209,28 +275,50 @@ function SermonsManager() {
       <Button onClick={() => setShowForm(!showForm)} className="mb-6 bg-accent text-accent-foreground hover:bg-accent/90">
         <Plus className="h-4 w-4 mr-2" /> Add Sermon
       </Button>
+
       {showForm && (
         <form onSubmit={handleSubmit} className="bg-card border border-border rounded-xl p-6 mb-6 space-y-4">
           <div className="grid md:grid-cols-2 gap-4">
-            <Input placeholder="Sermon title" value={form.title} onChange={e => setForm({ ...form, title: e.target.value })} required />
-            <Input placeholder="Speaker's name" value={form.speaker} onChange={e => setForm({ ...form, speaker: e.target.value })} required />
+            <Input placeholder="Title" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} required />
+            <Input placeholder="Speaker" value={form.speaker} onChange={(e) => setForm({ ...form, speaker: e.target.value })} required />
           </div>
-          <Textarea placeholder="Description / sermon summary" value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} />
+          <Textarea placeholder="Description" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
           <div className="grid md:grid-cols-2 gap-4">
-            <label className="text-sm text-muted-foreground">Media type<select className="mt-1 w-full border border-border rounded-md p-2 bg-background text-foreground" value={form.sermon_type} onChange={e => { setForm({ ...form, sermon_type: e.target.value, video_url: "" }); setAudioFile(null); }}><option value="video">YouTube video</option><option value="audio">Audio upload</option></select></label>
-            <label className="text-sm text-muted-foreground">Date preached<Input type="date" value={form.date_preached} onChange={e => setForm({ ...form, date_preached: e.target.value })} required /></label>
+            <select className="border border-border rounded-md p-2 bg-background text-foreground" value={form.sermon_type} onChange={(e) => setForm({ ...form, sermon_type: e.target.value })}>
+              <option value="video">Video</option>
+              <option value="audio">Audio</option>
+            </select>
           </div>
           {form.sermon_type === "video" ? (
-            <div><label className="text-sm text-muted-foreground">YouTube link</label><Input type="url" placeholder="Paste YouTube video / Shorts / live URL" value={form.video_url} onChange={e => setForm({ ...form, video_url: e.target.value })} required /><p className="text-xs text-muted-foreground mt-1">The video player and thumbnail will be generated from this link.</p></div>
+            <>
+              <Input placeholder="YouTube link" value={form.video_url} onChange={(e) => setForm({ ...form, video_url: e.target.value })} required />
+              {videoId && <img src={youtubeThumbnail(videoId)} alt="Video thumbnail" className="w-48 rounded-md" />}
+            </>
           ) : (
-            <div><label className="text-sm text-muted-foreground">Audio file (MP3, M4A, WAV, OGG)</label><Input type="file" accept="audio/*,.mp3,.m4a,.wav,.ogg" onChange={e => setAudioFile(e.target.files?.[0] || null)} required={!form.audio_url} /><p className="text-xs text-muted-foreground mt-1">Audio is uploaded to the website's Supabase media storage.</p></div>
+            <Input type="file" accept="audio/*" onChange={(e) => setAudioFile(e.target.files?.[0] ?? null)} required />
           )}
-          <Input placeholder="Tags (comma separated)" value={form.tags} onChange={e => setForm({ ...form, tags: e.target.value })} />
-          <label className="flex items-center gap-2 text-sm text-foreground"><input type="checkbox" checked={form.is_featured} onChange={e => setForm({ ...form, is_featured: e.target.checked })} /> Feature this sermon on the website</label>
-          <div className="flex gap-3"><Button type="submit" disabled={uploading} className="bg-accent text-accent-foreground"><Save className="h-4 w-4 mr-2" /> {uploading ? "Uploading…" : "Save Sermon"}</Button><Button type="button" variant="outline" onClick={() => setShowForm(false)}><X className="h-4 w-4 mr-2" /> Cancel</Button></div>
+          <Input placeholder="Tags (comma separated)" value={form.tags} onChange={(e) => setForm({ ...form, tags: e.target.value })} />
+          <div className="flex gap-3">
+            <Button type="submit" disabled={saving} className="bg-accent text-accent-foreground"><Save className="h-4 w-4 mr-2" /> {saving ? "Saving..." : "Save"}</Button>
+            <Button type="button" variant="outline" onClick={() => setShowForm(false)}><X className="h-4 w-4 mr-2" /> Cancel</Button>
+          </div>
         </form>
       )}
-      {loading ? <p className="text-muted-foreground">Loading...</p> : <div className="space-y-3">{items.map(s => <div key={s.id} className="flex items-center justify-between gap-3 p-4 rounded-xl bg-card border border-border"><div className="min-w-0"><h3 className="font-semibold text-foreground">{s.title} {s.is_featured ? "★" : ""}</h3><p className="text-sm text-muted-foreground">{s.speaker} • {s.sermon_type} • {s.date_preached}</p></div><Button variant="outline" size="sm" onClick={() => remove(s.id)} className="text-destructive"><Trash2 className="h-4 w-4" /></Button></div>)}{items.length === 0 && <p className="text-muted-foreground text-center py-8">No sermons yet. Add your first sermon above.</p>}</div>}
+
+      {loading ? <p className="text-muted-foreground">Loading...</p> : (
+        <div className="space-y-3">
+          {items.map((s) => (
+            <div key={s.id} className="flex items-center justify-between p-4 rounded-xl bg-card border border-border">
+              <div>
+                <h3 className="font-semibold text-foreground">{s.title}</h3>
+                <p className="text-sm text-muted-foreground">{s.speaker} • {s.sermon_type} • {s.date_preached}</p>
+              </div>
+              <Button variant="outline" size="sm" onClick={() => remove(s.id)} className="text-destructive"><Trash2 className="h-4 w-4" /></Button>
+            </div>
+          ))}
+          {items.length === 0 && <p className="text-muted-foreground text-center py-8">No sermons yet. Add your first sermon above.</p>}
+        </div>
+      )}
     </div>
   );
 }
@@ -240,13 +328,29 @@ function BooksManager() {
   const { items, loading, remove, refetch } = useCrud("books");
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState({ title: "", author: "", description: "", category: "Theology" });
+  const [coverFile, setCoverFile] = useState<File | null>(null);
+  const [docFile, setDocFile] = useState<File | null>(null);
+  const [saving, setSaving] = useState(false);
   const { toast } = useToast();
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const { error } = await supabase.from("books").insert(form);
+    setSaving(true);
+    let files;
+    try {
+      files = {
+        cover_image: await uploadFile("books", coverFile),
+        file_url: await uploadFile("books", docFile),
+      };
+    } catch (err: any) {
+      setSaving(false);
+      toast({ title: "Upload failed", description: err.message, variant: "destructive" });
+      return;
+    }
+    const { error } = await supabase.from("books").insert({ ...form, ...files });
+    setSaving(false);
     if (error) toast({ title: "Error", description: error.message, variant: "destructive" });
-    else { toast({ title: "Book added!" }); setShowForm(false); setForm({ title: "", author: "", description: "", category: "Theology" }); refetch(); }
+    else { toast({ title: "Book added!" }); setCoverFile(null); setDocFile(null); setShowForm(false); setForm({ title: "", author: "", description: "", category: "Theology" }); refetch(); }
   };
 
   return (
@@ -264,8 +368,16 @@ function BooksManager() {
           <select className="border border-border rounded-md p-2 bg-background text-foreground w-full" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })}>
             {["Theology", "Christian Living", "Leadership", "Ministry", "Devotional"].map(c => <option key={c} value={c}>{c}</option>)}
           </select>
+          <label className="block text-sm text-muted-foreground space-y-1">
+            <span>Cover picture</span>
+            <Input type="file" accept="image/*" onChange={(e) => setCoverFile(e.target.files?.[0] ?? null)} />
+          </label>
+          <label className="block text-sm text-muted-foreground space-y-1">
+            <span>Book (PDF)</span>
+            <Input type="file" accept=".pdf,application/pdf" onChange={(e) => setDocFile(e.target.files?.[0] ?? null)} />
+          </label>
           <div className="flex gap-3">
-            <Button type="submit" className="bg-accent text-accent-foreground"><Save className="h-4 w-4 mr-2" /> Save</Button>
+            <Button type="submit" disabled={saving} className="bg-accent text-accent-foreground"><Save className="h-4 w-4 mr-2" /> {saving ? "Saving..." : "Save"}</Button>
             <Button type="button" variant="outline" onClick={() => setShowForm(false)}><X className="h-4 w-4 mr-2" /> Cancel</Button>
           </div>
         </form>
@@ -293,13 +405,27 @@ function LibraryManager() {
   const { items, loading, remove, refetch } = useCrud("library_resources");
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState({ title: "", description: "", category: "Bible Study" });
+  const [docFile, setDocFile] = useState<File | null>(null);
+  const [saving, setSaving] = useState(false);
   const { toast } = useToast();
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const { error } = await supabase.from("library_resources").insert(form);
+    setSaving(true);
+    let files;
+    try {
+      files = {
+        file_url: await uploadFile("library_resources", docFile),
+      };
+    } catch (err: any) {
+      setSaving(false);
+      toast({ title: "Upload failed", description: err.message, variant: "destructive" });
+      return;
+    }
+    const { error } = await supabase.from("library_resources").insert({ ...form, ...files });
+    setSaving(false);
     if (error) toast({ title: "Error", description: error.message, variant: "destructive" });
-    else { toast({ title: "Resource added!" }); setShowForm(false); setForm({ title: "", description: "", category: "Bible Study" }); refetch(); }
+    else { toast({ title: "Resource added!" }); setDocFile(null); setShowForm(false); setForm({ title: "", description: "", category: "Bible Study" }); refetch(); }
   };
 
   return (
@@ -314,8 +440,12 @@ function LibraryManager() {
           <select className="border border-border rounded-md p-2 bg-background text-foreground w-full" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })}>
             {["Theology", "Christian Living", "Leadership", "Ministry Training", "Bible Study", "Academic"].map(c => <option key={c} value={c}>{c}</option>)}
           </select>
+          <label className="block text-sm text-muted-foreground space-y-1">
+            <span>Document (PDF)</span>
+            <Input type="file" accept=".pdf,application/pdf" onChange={(e) => setDocFile(e.target.files?.[0] ?? null)} />
+          </label>
           <div className="flex gap-3">
-            <Button type="submit" className="bg-accent text-accent-foreground"><Save className="h-4 w-4 mr-2" /> Save</Button>
+            <Button type="submit" disabled={saving} className="bg-accent text-accent-foreground"><Save className="h-4 w-4 mr-2" /> {saving ? "Saving..." : "Save"}</Button>
             <Button type="button" variant="outline" onClick={() => setShowForm(false)}><X className="h-4 w-4 mr-2" /> Cancel</Button>
           </div>
         </form>
@@ -343,13 +473,27 @@ function EventsManager() {
   const { items, loading, remove, refetch } = useCrud("events");
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState({ title: "", description: "", event_date: "", location: "" });
+  const [pictureFile, setPictureFile] = useState<File | null>(null);
+  const [saving, setSaving] = useState(false);
   const { toast } = useToast();
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const { error } = await supabase.from("events").insert(form);
+    setSaving(true);
+    let files;
+    try {
+      files = {
+        image: await uploadFile("events", pictureFile),
+      };
+    } catch (err: any) {
+      setSaving(false);
+      toast({ title: "Upload failed", description: err.message, variant: "destructive" });
+      return;
+    }
+    const { error } = await supabase.from("events").insert({ ...form, ...files });
+    setSaving(false);
     if (error) toast({ title: "Error", description: error.message, variant: "destructive" });
-    else { toast({ title: "Event added!" }); setShowForm(false); setForm({ title: "", description: "", event_date: "", location: "" }); refetch(); }
+    else { toast({ title: "Event added!" }); setPictureFile(null); setShowForm(false); setForm({ title: "", description: "", event_date: "", location: "" }); refetch(); }
   };
 
   return (
@@ -365,8 +509,12 @@ function EventsManager() {
             <Input type="datetime-local" value={form.event_date} onChange={(e) => setForm({ ...form, event_date: e.target.value })} required />
             <Input placeholder="Location" value={form.location} onChange={(e) => setForm({ ...form, location: e.target.value })} />
           </div>
+          <label className="block text-sm text-muted-foreground space-y-1">
+            <span>Event picture</span>
+            <Input type="file" accept="image/*" onChange={(e) => setPictureFile(e.target.files?.[0] ?? null)} />
+          </label>
           <div className="flex gap-3">
-            <Button type="submit" className="bg-accent text-accent-foreground"><Save className="h-4 w-4 mr-2" /> Save</Button>
+            <Button type="submit" disabled={saving} className="bg-accent text-accent-foreground"><Save className="h-4 w-4 mr-2" /> {saving ? "Saving..." : "Save"}</Button>
             <Button type="button" variant="outline" onClick={() => setShowForm(false)}><X className="h-4 w-4 mr-2" /> Cancel</Button>
           </div>
         </form>
@@ -394,13 +542,27 @@ function LeadersManager() {
   const { items, loading, remove, refetch } = useCrud("leaders");
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState({ name: "", position: "", bio: "", display_order: 0 });
+  const [photoFile, setPhotoFile] = useState<File | null>(null);
+  const [saving, setSaving] = useState(false);
   const { toast } = useToast();
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const { error } = await supabase.from("leaders").insert(form);
+    setSaving(true);
+    let files;
+    try {
+      files = {
+        photo_url: await uploadFile("leaders", photoFile),
+      };
+    } catch (err: any) {
+      setSaving(false);
+      toast({ title: "Upload failed", description: err.message, variant: "destructive" });
+      return;
+    }
+    const { error } = await supabase.from("leaders").insert({ ...form, ...files });
+    setSaving(false);
     if (error) toast({ title: "Error", description: error.message, variant: "destructive" });
-    else { toast({ title: "Leader added!" }); setShowForm(false); setForm({ name: "", position: "", bio: "", display_order: 0 }); refetch(); }
+    else { toast({ title: "Leader added!" }); setPhotoFile(null); setShowForm(false); setForm({ name: "", position: "", bio: "", display_order: 0 }); refetch(); }
   };
 
   return (
@@ -416,8 +578,12 @@ function LeadersManager() {
           </div>
           <Textarea placeholder="Bio" value={form.bio} onChange={(e) => setForm({ ...form, bio: e.target.value })} />
           <Input type="number" placeholder="Display Order" value={form.display_order} onChange={(e) => setForm({ ...form, display_order: parseInt(e.target.value) || 0 })} />
+          <label className="block text-sm text-muted-foreground space-y-1">
+            <span>Leader photo</span>
+            <Input type="file" accept="image/*" onChange={(e) => setPhotoFile(e.target.files?.[0] ?? null)} />
+          </label>
           <div className="flex gap-3">
-            <Button type="submit" className="bg-accent text-accent-foreground"><Save className="h-4 w-4 mr-2" /> Save</Button>
+            <Button type="submit" disabled={saving} className="bg-accent text-accent-foreground"><Save className="h-4 w-4 mr-2" /> {saving ? "Saving..." : "Save"}</Button>
             <Button type="button" variant="outline" onClick={() => setShowForm(false)}><X className="h-4 w-4 mr-2" /> Cancel</Button>
           </div>
         </form>

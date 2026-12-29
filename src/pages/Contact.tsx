@@ -1,12 +1,15 @@
+import { mapsLink, telLink, gmailLink } from "@/lib/links";
+import { useContent } from "@/lib/content";
 import { motion } from "framer-motion";
 import PageLayout from "@/components/layout/PageLayout";
 import PageHero from "@/components/shared/PageHero";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { Mail, Phone, MapPin, Clock, Send } from "lucide-react";
+import { Mail, Phone, MapPin, Send } from "lucide-react";
 
 const Contact = () => {
+  const c = useContent();
   return (
     <PageLayout>
       <PageHero title="Contact Us" subtitle="We'd love to hear from you" />
@@ -42,10 +45,9 @@ const Contact = () => {
             >
               <h2 className="font-display text-2xl font-bold text-foreground mb-6">Get in Touch</h2>
               {[
-                { icon: MapPin, label: "Address", value: "123 Faith Avenue, Grace City, GC 12345" },
-                { icon: Phone, label: "Phone", value: "0913 022 9420" },
-                { icon: Mail, label: "Email", value: "info@gracechapel.org" },
-                { icon: Clock, label: "Office Hours", value: "Mon - Fri: 9:00 AM - 5:00 PM" },
+                { icon: MapPin, label: "Address", value: c("address"), href: mapsLink(c("address")) },
+                { icon: Phone, label: "Phone", value: c("phone"), href: telLink(c("phone")) },
+                { icon: Mail, label: "Email", value: c("email"), href: gmailLink(c("email")) },
               ].map((item) => (
                 <div key={item.label} className="flex items-start gap-4">
                   <div className="p-3 rounded-xl bg-accent/10">
@@ -53,7 +55,7 @@ const Contact = () => {
                   </div>
                   <div>
                     <h4 className="font-medium text-foreground">{item.label}</h4>
-                    <p className="text-sm text-muted-foreground">{item.value}</p>
+                    <a href={item.href} target={item.href.startsWith("tel:") ? undefined : "_blank"} rel="noopener noreferrer" className="text-sm text-muted-foreground underline underline-offset-2 hover:text-accent">{item.value}</a>
                   </div>
                 </div>
               ))}

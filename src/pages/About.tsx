@@ -1,3 +1,4 @@
+import { useContent } from "@/lib/content";
 import { useState, useEffect } from "react";
 import { motion } from "framer-motion";
 import PageLayout from "@/components/layout/PageLayout";
@@ -15,6 +16,7 @@ const values = [
 ];
 
 const About = () => {
+  const c = useContent();
   const [leaders, setLeaders] = useState<any[]>([]);
 
   useEffect(() => {
@@ -41,15 +43,8 @@ const About = () => {
             <motion.div initial={{ opacity: 0, x: -20 }} whileInView={{ opacity: 1, x: 0 }} viewport={{ once: true }}>
               <h2 className="font-display text-3xl font-bold text-foreground mb-4">Our Story</h2>
               <div className="h-1 w-16 bg-gradient-gold rounded-full mb-6" />
-              <p className="text-muted-foreground leading-relaxed mb-4">
-                DLCF FUW was founded with a vision to create a welcoming space where people from all walks of life
-                can encounter God's transforming love. What started as a small prayer meeting has grown into a vibrant
-                community of hundreds of believers.
-              </p>
-              <p className="text-muted-foreground leading-relaxed">
-                Through decades of faithful ministry, we have remained committed to Biblical teaching, heartfelt worship,
-                and genuine community. Our doors are open to everyone seeking to grow in their relationship with God.
-              </p>
+              <p className="text-muted-foreground leading-relaxed mb-4">{c("about_story_1")}</p>
+              <p className="text-muted-foreground leading-relaxed">{c("about_story_2")}</p>
             </motion.div>
             <motion.div initial={{ opacity: 0, x: 20 }} whileInView={{ opacity: 1, x: 0 }} viewport={{ once: true }} className="rounded-2xl overflow-hidden shadow-deep">
               <img src={aboutImg} alt="DLCF FUW community" className="w-full h-80 object-cover" />

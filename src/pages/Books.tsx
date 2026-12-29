@@ -67,11 +67,14 @@ const Books = () => {
                   <p className="text-sm text-muted-foreground mb-2">by {book.author}</p>
                   <p className="text-sm text-muted-foreground mb-4 line-clamp-2">{book.description}</p>
                   {book.file_url ? (
-                    <a href={book.file_url} target="_blank" rel="noopener noreferrer">
-                      <Button variant="outline" size="sm" className="w-full border-accent text-accent hover:bg-accent hover:text-accent-foreground">
-                        <Download className="h-4 w-4 mr-2" /> Download PDF
+                    <div className="flex gap-2">
+                      <Button asChild size="sm" className="flex-1 bg-accent text-accent-foreground hover:bg-accent/90">
+                        <a href={book.file_url} target="_blank" rel="noopener noreferrer"><BookOpen className="h-4 w-4 mr-2" /> Read online</a>
                       </Button>
-                    </a>
+                      <Button asChild variant="outline" size="sm" className="flex-1 border-accent text-accent hover:bg-accent hover:text-accent-foreground">
+                        <a href={book.file_url.startsWith("http") ? `${book.file_url}?download` : book.file_url} download={`${book.title}.pdf`}><Download className="h-4 w-4 mr-2" /> Download</a>
+                      </Button>
+                    </div>
                   ) : (
                     <Button variant="outline" size="sm" disabled className="w-full">
                       <Download className="h-4 w-4 mr-2" /> Coming Soon
