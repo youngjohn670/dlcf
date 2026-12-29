@@ -1,46 +1,59 @@
 # DLCF FUW Website
 
-Responsive website for Deeper Life Campus Fellowship, Federal University Wukari.
-
-## Website sections
-- Home, About, Sermons & Media, Books, Student Library, Live Stream, Events, and Contact.
-- Admin sign-in and dashboard for sermons, books, library resources, events, leaders, live streams, and notifications.
-
-## Sermon publishing
-- **Video sermons:** paste a YouTube video, Shorts, or live URL in the admin dashboard. The website derives the YouTube thumbnail and embeds the video when a visitor presses Play. The title, speaker, date, description, tags, and featured status are managed on the website.
-- **Audio sermons:** upload an audio file in the admin dashboard. The file is stored in the Supabase `media` storage bucket and visitors get an HTML audio player with playback controls.
+React + TypeScript + Vite website for DLCF FUW.
 
 ## Requirements
-- Node.js 18 or later
+
+- Node.js 20 or newer
 - npm
+- A Supabase project (required for admin authentication and database-backed content)
 
-## Local setup
-1. Install dependencies: `npm install`
-2. Copy `.env.example` to `.env` and set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`.
-3. Run the site: `npm run dev`
-4. Create a production build: `npm run build`
+## Run locally
 
-## Supabase setup
-1. Create or use the Supabase project configured for this site.
-2. Apply the SQL migration in `supabase/migrations/`.
-3. The migration creates the `media` public storage bucket and admin-only upload/update/delete policies.
-4. Create the first admin user through Supabase Authentication, then grant that user's role using the SQL editor. Replace the UUID with the authenticated user's ID:
-
-```sql
-insert into public.user_roles (user_id, role)
-values ('YOUR_AUTH_USER_UUID', 'super_admin');
+```bash
+npm install
+cp .env.example .env
+# Set the Supabase values in .env
+npm run dev
 ```
 
-Never put a Supabase service-role key in frontend environment variables. Only the publishable/anon key belongs in `VITE_SUPABASE_PUBLISHABLE_KEY`.
+Open the local URL printed by Vite (normally http://localhost:8080).
 
 ## Deploy to Vercel
-- Import the GitHub repository into Vercel.
-- Framework preset: Vite.
-- Build command: `npm run build`.
-- Output directory: `dist`.
-- Add `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in Vercel Project Settings → Environment Variables.
-- The included `vercel.json` routes browser-side page URLs back to the React app.
 
-## Notes
-- Real DLCF FUW YouTube channel/broadcast URLs still need to be supplied in the Live Streams admin section.
-- Public content is managed from the admin dashboard; no fabricated sermon or event records are preloaded.
+1. Push this project folder to a GitHub repository. Do not commit `.env`.
+2. In Vercel, select **Add New → Project**, import the GitHub repository, and select the `dlcf-website` project root (the folder containing this `package.json`).
+3. Use these project settings:
+   - Framework Preset: **Vite**
+   - Build Command: `npm run build`
+   - Output Directory: `dist`
+   - Install Command: `npm install` (default is fine)
+4. In **Settings → Environment Variables**, add the following for Production (and Preview/Development if needed):
+   - `VITE_SUPABASE_URL` — your Supabase project URL
+   - `VITE_SUPABASE_PUBLISHABLE_KEY` — your Supabase publishable/anon key
+5. Redeploy after adding or changing environment variables. Vite embeds `VITE_*` values into the client bundle at build time.
+6. Test the homepage, internal routes, admin login, and any database-backed pages on the deployed URL.
+
+`vercel.json` includes an SPA rewrite so React Router routes such as `/about`, `/events`, and `/admin/login` resolve to the app instead of returning a Vercel 404.
+
+## Supabase setup
+
+The website requires a Supabase project for admin authentication and database-backed features:
+
+1. Create a Supabase project.
+2. Apply the SQL migrations in `supabase/migrations/` in chronological filename order using the Supabase SQL Editor or Supabase CLI.
+3. Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in Vercel Environment Variables.
+4. Create the intended admin user in Supabase Authentication.
+5. Grant the required role using the SQL instructions in the applicable migration/project setup. Replace the placeholder user ID with the real Auth user UUID; never expose a service-role key in frontend environment variables.
+
+Only the Supabase publishable/anon key belongs in `VITE_SUPABASE_PUBLISHABLE_KEY`. Never put a Supabase service-role key or database password in a `VITE_*` variable.
+
+## Build and checks
+
+```bash
+npm run build
+npm run lint
+npm test
+```
+
+The Vercel deployment is a static Vite frontend. Supabase remains the backend and must be configured separately.
