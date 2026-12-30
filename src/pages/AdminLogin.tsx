@@ -31,7 +31,13 @@ const AdminLogin = () => {
       setPassword("");
       return toast({ title: "Request sent", description: "Confirm your email if asked, then wait for the super admin to approve you." });
     }
-    const { error } = await signIn(email, password);
+    let login = email.trim();
+    if (!login.includes("@")) {
+      // Usernames work with capital or small letters
+      const { data } = await (supabase as any).rpc("email_for_username", { _username: login });
+      login = data ?? "";
+    }
+    const { error } = login ? await signIn(login, password) : { error: new Error("Invalid login credentials") };
     setLoading(false);
 
     if (error) {
@@ -68,9 +74,10 @@ const AdminLogin = () => {
             </div>
           )}
           <div>
-            <label className="text-sm font-medium text-foreground mb-1 block">Email</label>
+            <label className="text-sm font-medium text-foreground mb-1 block">{isSignUp ? "Email" : "Username or email"}</label>
             <Input
-              type="email"
+              type={isSignUp ? "email" : "text"}
+              autoCapitalize="none"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="fuwdlcf@gmail.com"
