@@ -12,7 +12,8 @@ const navLinks = [
 { to: "/library", label: "Library" },
 { to: "/live", label: "Live Stream" },
 { to: "/events", label: "Events" },
-{ to: "/contact", label: "Contact" }];
+{ to: "/contact", label: "Contact" },
+  { to: "/admin/login", label: "Admin" }];
 
 
 const Navbar = () => {
