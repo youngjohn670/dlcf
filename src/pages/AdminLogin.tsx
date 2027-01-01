@@ -13,10 +13,11 @@ const AdminLogin = () => {
   const [loading, setLoading] = useState(false);
   const [isSignUp, setIsSignUp] = useState(false);
   const [name, setName] = useState("");
+  const [sent, setSent] = useState(false);
+  const [code, setCode] = useState("");
   const { signIn, signOut, isAdmin, loading: checking, user } = useAuth();
   const navigate = useNavigate();
-  // The emailed reset link comes back here with ?reset=1
-  const [resetting, setResetting] = useState(() => new URLSearchParams(window.location.search).get("reset") === "1");
+  const [resetting, setResetting] = useState(false);
   const [newPassword, setNewPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const { toast } = useToast();
@@ -30,15 +31,27 @@ const AdminLogin = () => {
   };
 
   const sendReset = async () => {
-    if (!email.trim()) return toast({ title: "Enter your username or email first" });
+    if (!email.trim()) return toast({ title: "Enter your email first" });
     setLoading(true);
     const address = await findEmail();
-    const { error } = address
-      ? await supabase.auth.resetPasswordForEmail(address, { redirectTo: `${window.location.origin}/admin/login?reset=1` })
-      : { error: null };
+    const { error } = address ? await supabase.auth.resetPasswordForEmail(address) : { error: null };
     setLoading(false);
     if (error) return toast({ title: "Could not send email", description: error.message, variant: "destructive" });
-    toast({ title: "Check your email", description: "If that account exists, we’ve sent a link to set a new password." });
+    setSent(true);
+    toast({ title: "Check your email", description: "If that account exists, we’ve sent it a code." });
+  };
+
+  const verifyCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoading(true);
+    setResetting(true); // stops the redirect while the password is being changed
+    const { error } = await supabase.auth.verifyOtp({ email: await findEmail(), token: code.trim(), type: "recovery" });
+    setLoading(false);
+    if (error) {
+      setResetting(false);
+      return toast({ title: "Wrong or expired code", variant: "destructive" });
+    }
+    setSent(false);
   };
 
   const saveNewPassword = async (e: React.FormEvent) => {
@@ -49,7 +62,6 @@ const AdminLogin = () => {
     setLoading(false);
     if (error) return toast({ title: "Password not changed", description: error.message, variant: "destructive" });
     toast({ title: "Password changed" });
-    window.history.replaceState(null, "", "/admin/login");
     setResetting(false);
   };
 
@@ -57,9 +69,11 @@ const AdminLogin = () => {
     e.preventDefault();
     setLoading(true);
     if (isSignUp) {
+      const { data: taken } = await (supabase as any).rpc("email_for_username", { _username: name });
+      if (taken) { setLoading(false); return toast({ title: "That username is taken", variant: "destructive" }); }
       const { error } = await supabase.auth.signUp({
         email, password,
-        options: { data: { full_name: name }, emailRedirectTo: `${window.location.origin}/admin/login` },
+        options: { data: { username: name.trim(), full_name: name.trim() }, emailRedirectTo: `${window.location.origin}/admin/login` },
       });
       setLoading(false);
       if (error) return toast({ title: "Sign up failed", description: error.message, variant: "destructive" });
@@ -108,6 +122,12 @@ const AdminLogin = () => {
               </>
             )}
           </form>
+        ) : sent ? (
+          <form onSubmit={verifyCode} className="bg-card rounded-2xl p-8 shadow-deep space-y-4">
+            <Input inputMode="numeric" autoComplete="one-time-code" placeholder="Paste the code from your email" value={code} onChange={(e) => setCode(e.target.value)} required />
+            <Button type="submit" disabled={loading} className="w-full">Verify code</Button>
+            <Button type="button" variant="outline" className="w-full" onClick={() => setSent(false)}>Back to sign in</Button>
+          </form>
         ) : pending ? (
           <div className="bg-card rounded-2xl p-8 shadow-deep text-center space-y-4">
             <p className="text-foreground">Your account is waiting for the super admin’s approval.</p>
@@ -117,18 +137,18 @@ const AdminLogin = () => {
         <form onSubmit={handleSubmit} className="bg-card rounded-2xl p-8 shadow-deep space-y-4">
           {isSignUp && (
             <div>
-              <label className="text-sm font-medium text-foreground mb-1 block">Full name</label>
-              <Input value={name} onChange={(e) => setName(e.target.value)} required />
+              <label className="text-sm font-medium text-foreground mb-1 block">Username</label>
+              <Input value={name} onChange={(e) => setName(e.target.value)} pattern="[A-Za-z0-9_]{3,20}" title="3 to 20 letters, numbers or underscores" required />
             </div>
           )}
           <div>
-            <label className="text-sm font-medium text-foreground mb-1 block">{isSignUp ? "Email" : "Username or email"}</label>
+            <label className="text-sm font-medium text-foreground mb-1 block">{isSignUp ? "Email" : "Email or username"}</label>
             <Input
               type={isSignUp ? "email" : "text"}
               autoCapitalize="none"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="fuwdlcf@gmail.com"
+              placeholder="you@example.com"
               required
             />
           </div>
@@ -157,11 +177,11 @@ const AdminLogin = () => {
             </button>
           )}
           <button type="button" onClick={() => setIsSignUp(!isSignUp)} className="w-full text-sm text-muted-foreground hover:text-accent">
-            {isSignUp ? "Already an admin? Sign in" : "New admin? Sign up"}
+            {isSignUp ? "Sign in as admin" : "Sign up as new admin"}
           </button>
         </form>
         )}
-        <Link to="/" className="mt-6 block text-center text-sm text-primary-foreground/80 hover:text-accent">← Back to homepage</Link>
+        <Link to="/" className="mt-6 block text-center text-sm text-primary-foreground/80 hover:text-accent">Return to homepage</Link>
       </div>
     </div>
   );
