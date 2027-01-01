@@ -4,6 +4,7 @@ import { contentFields, fetchContent } from "@/lib/content";
 import { youtubeId, youtubeThumbnail } from "@/lib/youtube";
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
+import ManageAdmins from "@/components/ManageAdmins";
 import { useAuth } from "@/contexts/AuthContext";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -28,11 +29,24 @@ const tabs: { key: Tab; label: string; icon: typeof Video }[] = [
   { key: "notifications", label: "Notifications", icon: Bell },
 ];
 
+const ROLE_TABS: Record<string, string[]> = { media_admin: ["sermons", "streams"], library_admin: ["books", "library"], events_admin: ["events"] };
+
 const AdminDashboard = () => {
   const { user, isAdmin, isSuperAdmin, loading, signOut } = useAuth();
   const navigate = useNavigate();
   const { toast } = useToast();
   const [activeTab, setActiveTab] = useState<Tab>("pages");
+  const [me, setMe] = useState({ name: "", roles: [] as string[], approver: false });
+
+  useEffect(() => {
+    if (!user) return;
+    const db = supabase as any;
+    Promise.all([
+      db.from("admin_usernames").select("username").eq("user_id", user.id).maybeSingle(),
+      db.from("user_roles").select("role").eq("user_id", user.id),
+      db.from("approvers").select("user_id").eq("user_id", user.id),
+    ]).then(([n, r, a]: any[]) => setMe({ name: n.data?.username ?? user.email, roles: (r.data ?? []).map((x: any) => x.role), approver: !!a.data?.length }));
+  }, [user]);
 
   useEffect(() => {
     if (!loading && (!user || !isAdmin)) {
@@ -53,7 +67,11 @@ const AdminDashboard = () => {
 
   if (!user || !isAdmin) return null;
 
-  const visibleTabs = isSuperAdmin ? [...tabs, { key: "admins" as Tab, label: "Admins", icon: Users }] : tabs;
+  const allTabs = [...tabs, { key: "admins" as Tab, label: "Admins", icon: Users }];
+  const allowed = me.roles.flatMap((r) => ROLE_TABS[r] ?? []);
+  if (me.approver) allowed.push("admins");
+  const visibleTabs = isSuperAdmin ? allTabs : allTabs.filter((t) => allowed.includes(t.key));
+  const current = visibleTabs.some((t) => t.key === activeTab) ? activeTab : visibleTabs[0]?.key;
 
   return (
     <div className="min-h-screen bg-background flex">
@@ -71,7 +89,7 @@ const AdminDashboard = () => {
               key={tab.key}
               onClick={() => setActiveTab(tab.key)}
               className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-lg text-sm font-medium transition-colors ${
-                activeTab === tab.key
+                current === tab.key
                   ? "bg-accent/10 text-accent"
                   : "text-muted-foreground hover:text-foreground hover:bg-muted"
               }`}
@@ -95,7 +113,7 @@ const AdminDashboard = () => {
             key={tab.key}
             onClick={() => setActiveTab(tab.key)}
             className={`flex-1 min-w-[60px] flex flex-col items-center gap-1 py-2 text-xs ${
-              activeTab === tab.key ? "text-accent" : "text-muted-foreground"
+              current === tab.key ? "text-accent" : "text-muted-foreground"
             }`}
           >
             <tab.icon className="h-4 w-4" />
@@ -106,8 +124,9 @@ const AdminDashboard = () => {
 
       {/* Main content */}
       <main className="flex-1 p-6 lg:p-8 pb-20 lg:pb-8 overflow-auto">
+        <p className="mb-2 text-accent font-medium">Welcome "{me.name}"</p>
         <div className="flex items-center justify-between mb-8">
-          <h1 className="font-display text-2xl font-bold text-foreground capitalize">{activeTab}</h1>
+          <h1 className="font-display text-2xl font-bold text-foreground capitalize">{current}</h1>
           <div className="lg:hidden">
             <Button variant="outline" size="sm" onClick={() => { signOut(); navigate("/"); }}>
               <LogOut className="h-4 w-4" />
@@ -115,15 +134,15 @@ const AdminDashboard = () => {
           </div>
         </div>
 
-        {activeTab === "admins" && isSuperAdmin && <AdminsManager />}
-        {activeTab === "pages" && <PagesManager />}
-        {activeTab === "sermons" && <SermonsManager />}
-        {activeTab === "books" && <BooksManager />}
-        {activeTab === "library" && <LibraryManager />}
-        {activeTab === "events" && <EventsManager />}
-        {activeTab === "leaders" && <LeadersManager />}
-        {activeTab === "streams" && <StreamsManager />}
-        {activeTab === "notifications" && <NotificationsManager />}
+        {current === "admins" && <ManageAdmins isSuper={isSuperAdmin} />}
+        {current === "pages" && <PagesManager />}
+        {current === "sermons" && <SermonsManager />}
+        {current === "books" && <BooksManager />}
+        {current === "library" && <LibraryManager />}
+        {current === "events" && <EventsManager />}
+        {current === "leaders" && <LeadersManager />}
+        {current === "streams" && <StreamsManager />}
+        {current === "notifications" && <NotificationsManager />}
       </main>
     </div>
   );
@@ -156,39 +175,6 @@ function useCrud(table: "sermons" | "books" | "library_resources" | "events" | "
   useEffect(() => { fetchData(); }, []);
 
   return { items, loading, remove, refetch: fetchData };
-}
-
-// === Admin approvals (super admin only) ===
-function AdminsManager() {
-  const [accounts, setAccounts] = useState<any[]>([]);
-  const { toast } = useToast();
-  const load = async () => {
-    const { data, error } = await (supabase as any).rpc("list_admin_accounts");
-    if (error) toast({ title: "Error", description: error.message, variant: "destructive" });
-    else setAccounts(data ?? []);
-  };
-  useEffect(() => { load(); }, []);
-
-  const change = async (request: PromiseLike<{ error: any }>) => {
-    const { error } = await request;
-    if (error) toast({ title: "Error", description: error.message, variant: "destructive" });
-    load();
-  };
-
-  return (
-    <div className="space-y-3 max-w-2xl">
-      {accounts.map((a) => (
-        <div key={`${a.user_id}-${a.role}`} className="bg-card border border-border rounded-xl p-4 flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            <p className="font-medium text-foreground truncate">{a.full_name || a.email}</p>
-            <p className="text-sm text-muted-foreground truncate">{a.email} • {a.role === "super_admin" ? "Super admin" : a.role ? "Admin" : "Waiting for approval"}</p>
-          </div>
-          {!a.role && <Button size="sm" onClick={() => change(supabase.from("user_roles").insert({ user_id: a.user_id, role: "media_admin" }))}>Approve</Button>}
-          {a.role && a.role !== "super_admin" && <Button size="sm" variant="outline" onClick={() => change(supabase.from("user_roles").delete().eq("user_id", a.user_id))}>Remove access</Button>}
-        </div>
-      ))}
-    </div>
-  );
 }
 
 // === Pages Manager ===
