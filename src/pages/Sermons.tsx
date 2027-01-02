@@ -23,6 +23,7 @@ const Sermons = () => {
   const [sermons, setSermons] = useState<any[]>([]);
   const [filter, setFilter] = useState<MediaType>("all");
   const [search, setSearch] = useState("");
+  const [category, setCategory] = useState("all");
   const [playing, setPlaying] = useState<string | null>(null);
 
   useEffect(() => {
@@ -36,7 +37,7 @@ const Sermons = () => {
     const matchSearch = s.title.toLowerCase().includes(search.toLowerCase()) ||
       s.speaker.toLowerCase().includes(search.toLowerCase()) ||
       (s.tags || []).some((t: string) => t.toLowerCase().includes(search.toLowerCase()));
-    return matchType && matchSearch;
+    return matchType && matchSearch && (category === "all" || (s.category ?? "message") === category);
   });
 
   return (
@@ -58,6 +59,12 @@ const Sermons = () => {
                 </Button>
               ))}
             </div>
+          </div>
+
+          <div className="flex flex-wrap justify-center gap-2 -mt-6 mb-10">
+            {[["all", "All categories"], ["message", "Messages"], ["choir", "Choir ministrations"]].map(([key, label]) => (
+              <Button key={key} size="sm" variant={category === key ? "default" : "outline"} onClick={() => setCategory(key)} className={category === key ? "bg-accent text-accent-foreground" : ""}>{label}</Button>
+            ))}
           </div>
 
           <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6">

@@ -76,11 +76,11 @@ const AdminDashboard = () => {
   return (
     <div className="min-h-screen bg-background flex">
       {/* Sidebar */}
-      <aside className="w-64 bg-card border-r border-border flex-shrink-0 hidden lg:flex flex-col">
+      <aside className="w-64 bg-gradient-hero flex-shrink-0 hidden lg:flex flex-col">
         <div className="p-6 border-b border-border">
           <div className="flex items-center gap-2">
             <Church className="h-6 w-6 text-accent" />
-            <span className="font-display text-lg font-bold text-foreground">Admin Panel</span>
+            <span className="font-display text-lg font-bold text-primary-foreground">Admin Panel</span>
           </div>
         </div>
         <nav className="flex-1 p-3 space-y-1">
@@ -88,10 +88,10 @@ const AdminDashboard = () => {
             <button
               key={tab.key}
               onClick={() => setActiveTab(tab.key)}
-              className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-lg text-sm font-medium transition-colors ${
+              className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-lg text-sm font-medium transition-all duration-200 ${
                 current === tab.key
-                  ? "bg-accent/10 text-accent"
-                  : "text-muted-foreground hover:text-foreground hover:bg-muted"
+                  ? "bg-accent text-accent-foreground shadow-gold"
+                  : "text-primary-foreground/70 hover:text-primary-foreground hover:bg-primary-foreground/10 hover:translate-x-1"
               }`}
             >
               <tab.icon className="h-4 w-4" />
@@ -100,7 +100,7 @@ const AdminDashboard = () => {
           ))}
         </nav>
         <div className="p-3 border-t border-border">
-          <Button variant="outline" className="w-full" onClick={() => { signOut(); navigate("/"); }}>
+          <Button variant="secondary" className="w-full" onClick={() => { signOut(); navigate("/"); }}>
             <LogOut className="h-4 w-4 mr-2" /> Sign Out
           </Button>
         </div>
@@ -124,16 +124,19 @@ const AdminDashboard = () => {
 
       {/* Main content */}
       <main className="flex-1 p-6 lg:p-8 pb-20 lg:pb-8 overflow-auto">
-        <p className="mb-2 text-accent font-medium">Welcome "{me.name}"</p>
-        <div className="flex items-center justify-between mb-8">
-          <h1 className="font-display text-2xl font-bold text-foreground capitalize">{current}</h1>
+        <div className="flex items-center justify-between mb-8 rounded-2xl bg-gradient-hero p-6 shadow-lg">
+          <div>
+            <p className="text-accent font-medium">Welcome "{me.name}"</p>
+            <h1 className="font-display text-2xl font-bold text-primary-foreground capitalize">{current}</h1>
+          </div>
           <div className="lg:hidden">
-            <Button variant="outline" size="sm" onClick={() => { signOut(); navigate("/"); }}>
+            <Button variant="secondary" size="sm" onClick={() => { signOut(); navigate("/"); }}>
               <LogOut className="h-4 w-4" />
             </Button>
           </div>
         </div>
 
+        <div key={current} className="animate-in fade-in slide-in-from-bottom-4 duration-300">
         {current === "admins" && <ManageAdmins isSuper={isSuperAdmin} />}
         {current === "pages" && <PagesManager />}
         {current === "sermons" && <SermonsManager />}
@@ -143,10 +146,40 @@ const AdminDashboard = () => {
         {current === "leaders" && <LeadersManager />}
         {current === "streams" && <StreamsManager />}
         {current === "notifications" && <NotificationsManager />}
+        </div>
       </main>
     </div>
   );
 };
+
+// === Shared edit helpers ===
+const toLocal = (iso?: string) => (iso ? new Date(new Date(iso).getTime() - new Date(iso).getTimezoneOffset() * 60000).toISOString().slice(0, 16) : "");
+
+// Updates the row being edited, or adds a new one. An empty file field keeps the current file.
+const saveRow = (table: string, editing: any, values: Record<string, any>) => {
+  const db = (supabase as any).from(table);
+  if (!editing) return db.insert(values);
+  const files = ["cover_image", "file_url", "image", "photo_url"];
+  const { sent_by, ...rest } = Object.fromEntries(Object.entries(values).filter(([k, v]) => v !== null || !files.includes(k)));
+  return db.update(rest).eq("id", editing.id);
+};
+
+function ItemRow({ title, subtitle, image, onEdit, onDelete, children }: { title: string; subtitle: React.ReactNode; image?: string | null; onEdit: () => void; onDelete: () => void; children?: React.ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-center gap-3 p-4 rounded-xl bg-card border border-border transition-all duration-200 hover:-translate-y-0.5 hover:border-accent hover:shadow-lg animate-in fade-in">
+      {image ? <img src={image} alt="" className="h-14 w-14 rounded-lg object-cover" /> : <div className="h-14 w-14 rounded-lg bg-accent/10 text-accent flex items-center justify-center font-display text-xl">{title?.[0]?.toUpperCase()}</div>}
+      <div className="flex-1 min-w-[8rem]">
+        <h3 className="font-semibold text-foreground">{title}</h3>
+        <p className="text-sm text-muted-foreground">{subtitle}</p>
+      </div>
+      <div className="flex gap-2 ml-auto">
+        {children}
+        <Button variant="outline" size="sm" onClick={onEdit}><Edit className="h-4 w-4 mr-1" /> Edit</Button>
+        <Button variant="outline" size="sm" aria-label="Delete" onClick={() => window.confirm(`Delete "${title}"?`) && onDelete()} className="text-destructive"><Trash2 className="h-4 w-4" /></Button>
+      </div>
+    </div>
+  );
+}
 
 // === Generic CRUD helpers ===
 
@@ -184,29 +217,35 @@ function PagesManager() {
   const [edits, setEdits] = useState<Record<string, string>>({});
   const { toast } = useToast();
 
-  const save = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const rows = Object.entries(edits).map(([key, value]) => ({ key, value }));
-    if (!rows.length) return;
-    const { error } = await (supabase as any).from("site_content").upsert(rows);
-    if (error) return toast({ title: "Error", description: error.message, variant: "destructive" });
-    await queryClient.invalidateQueries({ queryKey: ["content"] });
-    setEdits({});
-    toast({ title: "Changes saved" });
+  const save = async (key: string) => {
+    if (key in edits) {
+      const { error } = await (supabase as any).from("site_content").upsert({ key, value: edits[key] });
+      if (error) return toast({ title: "Error", description: error.message, variant: "destructive" });
+      await queryClient.invalidateQueries({ queryKey: ["content"] });
+      toast({ title: "Saved" });
+    }
+    setEdits(({ [key]: _, ...rest }) => rest);
   };
 
   if (isLoading) return <p className="text-muted-foreground">Loading...</p>;
 
   return (
-    <form onSubmit={save} className="bg-card border border-border rounded-xl p-6 space-y-4 max-w-2xl">
-      {contentFields.map(([key, label, fallback]) => (
-        <label key={key} className="block text-sm font-medium text-foreground space-y-1">
-          <span>{label}</span>
-          <Textarea rows={fallback.length > 60 ? 4 : 1} className="min-h-0" value={edits[key] ?? data?.[key] ?? fallback} onChange={(e) => setEdits({ ...edits, [key]: e.target.value })} />
-        </label>
-      ))}
-      <Button type="submit" className="bg-accent text-accent-foreground"><Save className="h-4 w-4 mr-2" /> Save changes</Button>
-    </form>
+    <div className="grid gap-4 xl:grid-cols-2">
+      {contentFields.map(([key, label, fallback]) => {
+        const open = key in edits;
+        const value = data?.[key] ?? fallback;
+        return (
+          <div key={key} className={`rounded-xl bg-card border p-4 space-y-3 transition-all hover:shadow-md ${open ? "border-accent shadow-md" : "border-border"}`}>
+            <p className="text-sm font-semibold text-foreground">{label}</p>
+            <Textarea rows={fallback.length > 60 ? 4 : 1} className="min-h-0" readOnly={!open} value={open ? edits[key] : value} onChange={(e) => setEdits({ ...edits, [key]: e.target.value })} />
+            <div className="flex gap-2">
+              <Button size="sm" variant="outline" disabled={open} onClick={() => setEdits({ ...edits, [key]: value })}><Edit className="h-4 w-4 mr-1" /> Edit</Button>
+              <Button size="sm" disabled={!open} className="bg-accent text-accent-foreground" onClick={() => save(key)}><Save className="h-4 w-4 mr-1" /> Save</Button>
+            </div>
+          </div>
+        );
+      })}
+    </div>
   );
 }
 
@@ -214,7 +253,16 @@ function PagesManager() {
 function SermonsManager() {
   const { items, loading, remove, refetch } = useCrud("sermons");
   const [showForm, setShowForm] = useState(false);
-  const [form, setForm] = useState({ title: "", speaker: "", description: "", sermon_type: "video", video_source: "youtube", video_url: "", audio_url: "", tags: "" });
+  const blank = { title: "", speaker: "", description: "", sermon_type: "video", category: "message", video_source: "youtube", video_url: "", audio_url: "", tags: "" };
+  const [form, setForm] = useState(blank);
+  const [editing, setEditing] = useState<any>(null);
+  const close = () => { setShowForm(false); setEditing(null); setForm(blank); };
+  const edit = (item: any) => {
+    setForm(Object.fromEntries(Object.entries(blank).map(([k, v]) => [k, Array.isArray(item[k]) ? item[k].join(", ") : /_(date|time)$/.test(k) ? toLocal(item[k]) : item[k] ?? v])) as typeof blank);
+    setEditing(item);
+    setShowForm(true);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
   const [audioFile, setAudioFile] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
   const { toast } = useToast();
@@ -228,16 +276,16 @@ function SermonsManager() {
     e.preventDefault();
     const isVideo = form.sermon_type === "video";
     if (isVideo && !videoId) return fail("Paste a valid YouTube link");
-    if (!isVideo && !audioFile) return fail("Choose an audio file");
+    if (!isVideo && !audioFile && !editing?.audio_url) return fail("Choose an audio file");
     setSaving(true);
-    let audio_url: string | null = null;
+    let audio_url: string | null = isVideo ? null : editing?.audio_url ?? null;
     if (!isVideo && audioFile) {
       const path = `sermons/${crypto.randomUUID()}.${audioFile.name.split(".").pop()}`;
       const upload = await supabase.storage.from("media").upload(path, audioFile);
       if (upload.error) return fail(upload.error.message);
       audio_url = supabase.storage.from("media").getPublicUrl(path).data.publicUrl;
     }
-    const { error } = await supabase.from("sermons").insert({
+    const { error } = await saveRow("sermons", editing, {
       ...form,
       video_source: isVideo ? "youtube" : null,
       video_url: isVideo ? form.video_url.trim() : null,
@@ -248,22 +296,22 @@ function SermonsManager() {
     setSaving(false);
     if (error) toast({ title: "Error", description: error.message, variant: "destructive" });
     else {
-      toast({ title: "Sermon added!" });
-      setShowForm(false);
+      toast({ title: editing ? "Changes saved" : "Sermon added!" });
+      close();
       setAudioFile(null);
-      setForm({ title: "", speaker: "", description: "", sermon_type: "video", video_source: "youtube", video_url: "", audio_url: "", tags: "" });
       refetch();
     }
   };
 
   return (
     <div>
-      <Button onClick={() => setShowForm(!showForm)} className="mb-6 bg-accent text-accent-foreground hover:bg-accent/90">
+      <Button onClick={() => (showForm ? close() : setShowForm(true))} className="mb-6 bg-accent text-accent-foreground hover:bg-accent/90">
         <Plus className="h-4 w-4 mr-2" /> Add Sermon
       </Button>
 
       {showForm && (
-        <form onSubmit={handleSubmit} className="bg-card border border-border rounded-xl p-6 mb-6 space-y-4">
+        <form onSubmit={handleSubmit} className="bg-card border border-border rounded-xl p-6 mb-6 space-y-4 animate-in fade-in slide-in-from-top-4">
+          {editing && <p className="font-semibold text-accent">Editing: {editing.title ?? editing.name}</p>}
           <div className="grid md:grid-cols-2 gap-4">
             <Input placeholder="Title" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} required />
             <Input placeholder="Speaker" value={form.speaker} onChange={(e) => setForm({ ...form, speaker: e.target.value })} required />
@@ -274,6 +322,10 @@ function SermonsManager() {
               <option value="video">Video</option>
               <option value="audio">Audio</option>
             </select>
+            <select aria-label="Category" className="border border-border rounded-md p-2 bg-background text-foreground" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })}>
+              <option value="message">Message</option>
+              <option value="choir">Choir ministration</option>
+            </select>
           </div>
           {form.sermon_type === "video" ? (
             <>
@@ -281,12 +333,12 @@ function SermonsManager() {
               {videoId && <img src={youtubeThumbnail(videoId)} alt="Video thumbnail" className="w-48 rounded-md" />}
             </>
           ) : (
-            <Input type="file" accept="audio/*" onChange={(e) => setAudioFile(e.target.files?.[0] ?? null)} required />
+            <Input type="file" accept="audio/*" onChange={(e) => setAudioFile(e.target.files?.[0] ?? null)} required={!editing?.audio_url} />
           )}
           <Input placeholder="Tags (comma separated)" value={form.tags} onChange={(e) => setForm({ ...form, tags: e.target.value })} />
           <div className="flex gap-3">
             <Button type="submit" disabled={saving} className="bg-accent text-accent-foreground"><Save className="h-4 w-4 mr-2" /> {saving ? "Saving..." : "Save"}</Button>
-            <Button type="button" variant="outline" onClick={() => setShowForm(false)}><X className="h-4 w-4 mr-2" /> Cancel</Button>
+            <Button type="button" variant="outline" onClick={close}><X className="h-4 w-4 mr-2" /> Cancel</Button>
           </div>
         </form>
       )}
@@ -294,13 +346,7 @@ function SermonsManager() {
       {loading ? <p className="text-muted-foreground">Loading...</p> : (
         <div className="space-y-3">
           {items.map((s) => (
-            <div key={s.id} className="flex items-center justify-between p-4 rounded-xl bg-card border border-border">
-              <div>
-                <h3 className="font-semibold text-foreground">{s.title}</h3>
-                <p className="text-sm text-muted-foreground">{s.speaker} • {s.sermon_type} • {s.date_preached}</p>
-              </div>
-              <Button variant="outline" size="sm" onClick={() => remove(s.id)} className="text-destructive"><Trash2 className="h-4 w-4" /></Button>
-            </div>
+            <ItemRow key={s.id} title={s.title} subtitle={<>{s.speaker} • {s.category === "choir" ? "Choir ministration" : "Message"} • {s.sermon_type} • {s.date_preached}</>} image={s.thumbnail} onEdit={() => edit(s)} onDelete={() => remove(s.id)} />
           ))}
           {items.length === 0 && <p className="text-muted-foreground text-center py-8">No sermons yet. Add your first sermon above.</p>}
         </div>
@@ -313,7 +359,16 @@ function SermonsManager() {
 function BooksManager() {
   const { items, loading, remove, refetch } = useCrud("books");
   const [showForm, setShowForm] = useState(false);
-  const [form, setForm] = useState({ title: "", author: "", description: "", category: "Theology" });
+  const blank = { title: "", author: "", description: "", category: "Theology" };
+  const [form, setForm] = useState(blank);
+  const [editing, setEditing] = useState<any>(null);
+  const close = () => { setShowForm(false); setEditing(null); setForm(blank); };
+  const edit = (item: any) => {
+    setForm(Object.fromEntries(Object.entries(blank).map(([k, v]) => [k, Array.isArray(item[k]) ? item[k].join(", ") : /_(date|time)$/.test(k) ? toLocal(item[k]) : item[k] ?? v])) as typeof blank);
+    setEditing(item);
+    setShowForm(true);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
   const [coverFile, setCoverFile] = useState<File | null>(null);
   const [docFile, setDocFile] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
@@ -333,19 +388,20 @@ function BooksManager() {
       toast({ title: "Upload failed", description: err.message, variant: "destructive" });
       return;
     }
-    const { error } = await supabase.from("books").insert({ ...form, ...files });
+    const { error } = await saveRow("books", editing, { ...form, ...files });
     setSaving(false);
     if (error) toast({ title: "Error", description: error.message, variant: "destructive" });
-    else { toast({ title: "Book added!" }); setCoverFile(null); setDocFile(null); setShowForm(false); setForm({ title: "", author: "", description: "", category: "Theology" }); refetch(); }
+    else { toast({ title: editing ? "Changes saved" : "Book added!" }); setCoverFile(null); setDocFile(null); close(); refetch(); }
   };
 
   return (
     <div>
-      <Button onClick={() => setShowForm(!showForm)} className="mb-6 bg-accent text-accent-foreground hover:bg-accent/90">
+      <Button onClick={() => (showForm ? close() : setShowForm(true))} className="mb-6 bg-accent text-accent-foreground hover:bg-accent/90">
         <Plus className="h-4 w-4 mr-2" /> Add Book
       </Button>
       {showForm && (
-        <form onSubmit={handleSubmit} className="bg-card border border-border rounded-xl p-6 mb-6 space-y-4">
+        <form onSubmit={handleSubmit} className="bg-card border border-border rounded-xl p-6 mb-6 space-y-4 animate-in fade-in slide-in-from-top-4">
+          {editing && <p className="font-semibold text-accent">Editing: {editing.title ?? editing.name}</p>}
           <div className="grid md:grid-cols-2 gap-4">
             <Input placeholder="Title" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} required />
             <Input placeholder="Author" value={form.author} onChange={(e) => setForm({ ...form, author: e.target.value })} required />
@@ -364,20 +420,14 @@ function BooksManager() {
           </label>
           <div className="flex gap-3">
             <Button type="submit" disabled={saving} className="bg-accent text-accent-foreground"><Save className="h-4 w-4 mr-2" /> {saving ? "Saving..." : "Save"}</Button>
-            <Button type="button" variant="outline" onClick={() => setShowForm(false)}><X className="h-4 w-4 mr-2" /> Cancel</Button>
+            <Button type="button" variant="outline" onClick={close}><X className="h-4 w-4 mr-2" /> Cancel</Button>
           </div>
         </form>
       )}
       {loading ? <p className="text-muted-foreground">Loading...</p> : (
         <div className="space-y-3">
           {items.map((b) => (
-            <div key={b.id} className="flex items-center justify-between p-4 rounded-xl bg-card border border-border">
-              <div>
-                <h3 className="font-semibold text-foreground">{b.title}</h3>
-                <p className="text-sm text-muted-foreground">{b.author} • {b.category}</p>
-              </div>
-              <Button variant="outline" size="sm" onClick={() => remove(b.id)} className="text-destructive"><Trash2 className="h-4 w-4" /></Button>
-            </div>
+            <ItemRow key={b.id} title={b.title} subtitle={<>{b.author} • {b.category}</>} image={b.cover_image} onEdit={() => edit(b)} onDelete={() => remove(b.id)} />
           ))}
           {items.length === 0 && <p className="text-muted-foreground text-center py-8">No books yet.</p>}
         </div>
@@ -390,7 +440,16 @@ function BooksManager() {
 function LibraryManager() {
   const { items, loading, remove, refetch } = useCrud("library_resources");
   const [showForm, setShowForm] = useState(false);
-  const [form, setForm] = useState({ title: "", description: "", category: "Bible Study" });
+  const blank = { title: "", description: "", category: "Bible Study" };
+  const [form, setForm] = useState(blank);
+  const [editing, setEditing] = useState<any>(null);
+  const close = () => { setShowForm(false); setEditing(null); setForm(blank); };
+  const edit = (item: any) => {
+    setForm(Object.fromEntries(Object.entries(blank).map(([k, v]) => [k, Array.isArray(item[k]) ? item[k].join(", ") : /_(date|time)$/.test(k) ? toLocal(item[k]) : item[k] ?? v])) as typeof blank);
+    setEditing(item);
+    setShowForm(true);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
   const [docFile, setDocFile] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
   const { toast } = useToast();
@@ -408,19 +467,20 @@ function LibraryManager() {
       toast({ title: "Upload failed", description: err.message, variant: "destructive" });
       return;
     }
-    const { error } = await supabase.from("library_resources").insert({ ...form, ...files });
+    const { error } = await saveRow("library_resources", editing, { ...form, ...files });
     setSaving(false);
     if (error) toast({ title: "Error", description: error.message, variant: "destructive" });
-    else { toast({ title: "Resource added!" }); setDocFile(null); setShowForm(false); setForm({ title: "", description: "", category: "Bible Study" }); refetch(); }
+    else { toast({ title: editing ? "Changes saved" : "Resource added!" }); setDocFile(null); close(); refetch(); }
   };
 
   return (
     <div>
-      <Button onClick={() => setShowForm(!showForm)} className="mb-6 bg-accent text-accent-foreground hover:bg-accent/90">
+      <Button onClick={() => (showForm ? close() : setShowForm(true))} className="mb-6 bg-accent text-accent-foreground hover:bg-accent/90">
         <Plus className="h-4 w-4 mr-2" /> Add Resource
       </Button>
       {showForm && (
-        <form onSubmit={handleSubmit} className="bg-card border border-border rounded-xl p-6 mb-6 space-y-4">
+        <form onSubmit={handleSubmit} className="bg-card border border-border rounded-xl p-6 mb-6 space-y-4 animate-in fade-in slide-in-from-top-4">
+          {editing && <p className="font-semibold text-accent">Editing: {editing.title ?? editing.name}</p>}
           <Input placeholder="Title" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} required />
           <Textarea placeholder="Description" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
           <select className="border border-border rounded-md p-2 bg-background text-foreground w-full" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })}>
@@ -432,20 +492,14 @@ function LibraryManager() {
           </label>
           <div className="flex gap-3">
             <Button type="submit" disabled={saving} className="bg-accent text-accent-foreground"><Save className="h-4 w-4 mr-2" /> {saving ? "Saving..." : "Save"}</Button>
-            <Button type="button" variant="outline" onClick={() => setShowForm(false)}><X className="h-4 w-4 mr-2" /> Cancel</Button>
+            <Button type="button" variant="outline" onClick={close}><X className="h-4 w-4 mr-2" /> Cancel</Button>
           </div>
         </form>
       )}
       {loading ? <p className="text-muted-foreground">Loading...</p> : (
         <div className="space-y-3">
           {items.map((r) => (
-            <div key={r.id} className="flex items-center justify-between p-4 rounded-xl bg-card border border-border">
-              <div>
-                <h3 className="font-semibold text-foreground">{r.title}</h3>
-                <p className="text-sm text-muted-foreground">{r.category}</p>
-              </div>
-              <Button variant="outline" size="sm" onClick={() => remove(r.id)} className="text-destructive"><Trash2 className="h-4 w-4" /></Button>
-            </div>
+            <ItemRow key={r.id} title={r.title} subtitle={<>{r.category}</>} onEdit={() => edit(r)} onDelete={() => remove(r.id)} />
           ))}
           {items.length === 0 && <p className="text-muted-foreground text-center py-8">No library resources yet.</p>}
         </div>
@@ -458,7 +512,16 @@ function LibraryManager() {
 function EventsManager() {
   const { items, loading, remove, refetch } = useCrud("events");
   const [showForm, setShowForm] = useState(false);
-  const [form, setForm] = useState({ title: "", description: "", event_date: "", location: "" });
+  const blank = { title: "", description: "", event_date: "", location: "" };
+  const [form, setForm] = useState(blank);
+  const [editing, setEditing] = useState<any>(null);
+  const close = () => { setShowForm(false); setEditing(null); setForm(blank); };
+  const edit = (item: any) => {
+    setForm(Object.fromEntries(Object.entries(blank).map(([k, v]) => [k, Array.isArray(item[k]) ? item[k].join(", ") : /_(date|time)$/.test(k) ? toLocal(item[k]) : item[k] ?? v])) as typeof blank);
+    setEditing(item);
+    setShowForm(true);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
   const [pictureFile, setPictureFile] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
   const { toast } = useToast();
@@ -476,19 +539,20 @@ function EventsManager() {
       toast({ title: "Upload failed", description: err.message, variant: "destructive" });
       return;
     }
-    const { error } = await supabase.from("events").insert({ ...form, ...files });
+    const { error } = await saveRow("events", editing, { ...form, ...files });
     setSaving(false);
     if (error) toast({ title: "Error", description: error.message, variant: "destructive" });
-    else { toast({ title: "Event added!" }); setPictureFile(null); setShowForm(false); setForm({ title: "", description: "", event_date: "", location: "" }); refetch(); }
+    else { toast({ title: editing ? "Changes saved" : "Event added!" }); setPictureFile(null); close(); refetch(); }
   };
 
   return (
     <div>
-      <Button onClick={() => setShowForm(!showForm)} className="mb-6 bg-accent text-accent-foreground hover:bg-accent/90">
+      <Button onClick={() => (showForm ? close() : setShowForm(true))} className="mb-6 bg-accent text-accent-foreground hover:bg-accent/90">
         <Plus className="h-4 w-4 mr-2" /> Add Event
       </Button>
       {showForm && (
-        <form onSubmit={handleSubmit} className="bg-card border border-border rounded-xl p-6 mb-6 space-y-4">
+        <form onSubmit={handleSubmit} className="bg-card border border-border rounded-xl p-6 mb-6 space-y-4 animate-in fade-in slide-in-from-top-4">
+          {editing && <p className="font-semibold text-accent">Editing: {editing.title ?? editing.name}</p>}
           <Input placeholder="Title" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} required />
           <Textarea placeholder="Description" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
           <div className="grid md:grid-cols-2 gap-4">
@@ -501,20 +565,14 @@ function EventsManager() {
           </label>
           <div className="flex gap-3">
             <Button type="submit" disabled={saving} className="bg-accent text-accent-foreground"><Save className="h-4 w-4 mr-2" /> {saving ? "Saving..." : "Save"}</Button>
-            <Button type="button" variant="outline" onClick={() => setShowForm(false)}><X className="h-4 w-4 mr-2" /> Cancel</Button>
+            <Button type="button" variant="outline" onClick={close}><X className="h-4 w-4 mr-2" /> Cancel</Button>
           </div>
         </form>
       )}
       {loading ? <p className="text-muted-foreground">Loading...</p> : (
         <div className="space-y-3">
           {items.map((e) => (
-            <div key={e.id} className="flex items-center justify-between p-4 rounded-xl bg-card border border-border">
-              <div>
-                <h3 className="font-semibold text-foreground">{e.title}</h3>
-                <p className="text-sm text-muted-foreground">{e.location} • {new Date(e.event_date).toLocaleDateString()}</p>
-              </div>
-              <Button variant="outline" size="sm" onClick={() => remove(e.id)} className="text-destructive"><Trash2 className="h-4 w-4" /></Button>
-            </div>
+            <ItemRow key={e.id} title={e.title} subtitle={<>{e.location} • {new Date(e.event_date).toLocaleDateString()}</>} image={e.image} onEdit={() => edit(e)} onDelete={() => remove(e.id)} />
           ))}
           {items.length === 0 && <p className="text-muted-foreground text-center py-8">No events yet.</p>}
         </div>
@@ -527,7 +585,16 @@ function EventsManager() {
 function LeadersManager() {
   const { items, loading, remove, refetch } = useCrud("leaders");
   const [showForm, setShowForm] = useState(false);
-  const [form, setForm] = useState({ name: "", position: "", bio: "", display_order: 0 });
+  const blank = { name: "", position: "", bio: "", display_order: 0 };
+  const [form, setForm] = useState(blank);
+  const [editing, setEditing] = useState<any>(null);
+  const close = () => { setShowForm(false); setEditing(null); setForm(blank); };
+  const edit = (item: any) => {
+    setForm(Object.fromEntries(Object.entries(blank).map(([k, v]) => [k, Array.isArray(item[k]) ? item[k].join(", ") : /_(date|time)$/.test(k) ? toLocal(item[k]) : item[k] ?? v])) as typeof blank);
+    setEditing(item);
+    setShowForm(true);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
   const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
   const { toast } = useToast();
@@ -545,19 +612,20 @@ function LeadersManager() {
       toast({ title: "Upload failed", description: err.message, variant: "destructive" });
       return;
     }
-    const { error } = await supabase.from("leaders").insert({ ...form, ...files });
+    const { error } = await saveRow("leaders", editing, { ...form, ...files });
     setSaving(false);
     if (error) toast({ title: "Error", description: error.message, variant: "destructive" });
-    else { toast({ title: "Leader added!" }); setPhotoFile(null); setShowForm(false); setForm({ name: "", position: "", bio: "", display_order: 0 }); refetch(); }
+    else { toast({ title: editing ? "Changes saved" : "Leader added!" }); setPhotoFile(null); close(); refetch(); }
   };
 
   return (
     <div>
-      <Button onClick={() => setShowForm(!showForm)} className="mb-6 bg-accent text-accent-foreground hover:bg-accent/90">
+      <Button onClick={() => (showForm ? close() : setShowForm(true))} className="mb-6 bg-accent text-accent-foreground hover:bg-accent/90">
         <Plus className="h-4 w-4 mr-2" /> Add Leader
       </Button>
       {showForm && (
-        <form onSubmit={handleSubmit} className="bg-card border border-border rounded-xl p-6 mb-6 space-y-4">
+        <form onSubmit={handleSubmit} className="bg-card border border-border rounded-xl p-6 mb-6 space-y-4 animate-in fade-in slide-in-from-top-4">
+          {editing && <p className="font-semibold text-accent">Editing: {editing.title ?? editing.name}</p>}
           <div className="grid md:grid-cols-2 gap-4">
             <Input placeholder="Full Name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
             <Input placeholder="Position" value={form.position} onChange={(e) => setForm({ ...form, position: e.target.value })} required />
@@ -570,20 +638,14 @@ function LeadersManager() {
           </label>
           <div className="flex gap-3">
             <Button type="submit" disabled={saving} className="bg-accent text-accent-foreground"><Save className="h-4 w-4 mr-2" /> {saving ? "Saving..." : "Save"}</Button>
-            <Button type="button" variant="outline" onClick={() => setShowForm(false)}><X className="h-4 w-4 mr-2" /> Cancel</Button>
+            <Button type="button" variant="outline" onClick={close}><X className="h-4 w-4 mr-2" /> Cancel</Button>
           </div>
         </form>
       )}
       {loading ? <p className="text-muted-foreground">Loading...</p> : (
         <div className="space-y-3">
           {items.map((l) => (
-            <div key={l.id} className="flex items-center justify-between p-4 rounded-xl bg-card border border-border">
-              <div>
-                <h3 className="font-semibold text-foreground">{l.name}</h3>
-                <p className="text-sm text-muted-foreground">{l.position}</p>
-              </div>
-              <Button variant="outline" size="sm" onClick={() => remove(l.id)} className="text-destructive"><Trash2 className="h-4 w-4" /></Button>
-            </div>
+            <ItemRow key={l.id} title={l.name} subtitle={<>{l.position}</>} image={l.photo_url} onEdit={() => edit(l)} onDelete={() => remove(l.id)} />
           ))}
           {items.length === 0 && <p className="text-muted-foreground text-center py-8">No leaders yet.</p>}
         </div>
@@ -596,23 +658,39 @@ function LeadersManager() {
 function StreamsManager() {
   const { items, loading, remove, refetch } = useCrud("live_streams");
   const [showForm, setShowForm] = useState(false);
-  const [form, setForm] = useState({ title: "", platform: "youtube", stream_url: "", scheduled_time: "", status: "scheduled" });
+  const blank = { title: "", platform: "youtube", stream_url: "", scheduled_time: "", status: "scheduled" };
+  const [form, setForm] = useState(blank);
+  const [editing, setEditing] = useState<any>(null);
+  const close = () => { setShowForm(false); setEditing(null); setForm(blank); };
+  const edit = (item: any) => {
+    setForm(Object.fromEntries(Object.entries(blank).map(([k, v]) => [k, Array.isArray(item[k]) ? item[k].join(", ") : /_(date|time)$/.test(k) ? toLocal(item[k]) : item[k] ?? v])) as typeof blank);
+    setEditing(item);
+    setShowForm(true);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
   const { toast } = useToast();
+
+  const endStream = async (id: string) => {
+    const { error } = await supabase.from("live_streams").update({ status: "ended" }).eq("id", id);
+    if (error) toast({ title: "Error", description: error.message, variant: "destructive" });
+    else { toast({ title: "Stream ended" }); refetch(); }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const { error } = await supabase.from("live_streams").insert(form);
+    const { error } = await saveRow("live_streams", editing, { ...form, scheduled_time: form.scheduled_time || null });
     if (error) toast({ title: "Error", description: error.message, variant: "destructive" });
-    else { toast({ title: "Stream added!" }); setShowForm(false); setForm({ title: "", platform: "youtube", stream_url: "", scheduled_time: "", status: "scheduled" }); refetch(); }
+    else { toast({ title: editing ? "Changes saved" : "Stream added!" }); close(); refetch(); }
   };
 
   return (
     <div>
-      <Button onClick={() => setShowForm(!showForm)} className="mb-6 bg-accent text-accent-foreground hover:bg-accent/90">
+      <Button onClick={() => (showForm ? close() : setShowForm(true))} className="mb-6 bg-accent text-accent-foreground hover:bg-accent/90">
         <Plus className="h-4 w-4 mr-2" /> Add Live Stream
       </Button>
       {showForm && (
-        <form onSubmit={handleSubmit} className="bg-card border border-border rounded-xl p-6 mb-6 space-y-4">
+        <form onSubmit={handleSubmit} className="bg-card border border-border rounded-xl p-6 mb-6 space-y-4 animate-in fade-in slide-in-from-top-4">
+          {editing && <p className="font-semibold text-accent">Editing: {editing.title ?? editing.name}</p>}
           <Input placeholder="Title" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} required />
           <div className="grid md:grid-cols-2 gap-4">
             <select className="border border-border rounded-md p-2 bg-background text-foreground" value={form.platform} onChange={(e) => setForm({ ...form, platform: e.target.value })}>
@@ -635,20 +713,16 @@ function StreamsManager() {
           <Input type="datetime-local" value={form.scheduled_time} onChange={(e) => setForm({ ...form, scheduled_time: e.target.value })} />
           <div className="flex gap-3">
             <Button type="submit" className="bg-accent text-accent-foreground"><Save className="h-4 w-4 mr-2" /> Save</Button>
-            <Button type="button" variant="outline" onClick={() => setShowForm(false)}><X className="h-4 w-4 mr-2" /> Cancel</Button>
+            <Button type="button" variant="outline" onClick={close}><X className="h-4 w-4 mr-2" /> Cancel</Button>
           </div>
         </form>
       )}
       {loading ? <p className="text-muted-foreground">Loading...</p> : (
         <div className="space-y-3">
           {items.map((s) => (
-            <div key={s.id} className="flex items-center justify-between p-4 rounded-xl bg-card border border-border">
-              <div>
-                <h3 className="font-semibold text-foreground">{s.title}</h3>
-                <p className="text-sm text-muted-foreground">{s.platform} • {s.status}</p>
-              </div>
-              <Button variant="outline" size="sm" onClick={() => remove(s.id)} className="text-destructive"><Trash2 className="h-4 w-4" /></Button>
-            </div>
+            <ItemRow key={s.id} title={s.title} subtitle={<>{s.platform} • {s.status}</>} onEdit={() => edit(s)} onDelete={() => remove(s.id)}>
+              {s.status !== "ended" && <Button size="sm" variant="destructive" onClick={() => endStream(s.id)}>End stream</Button>}
+            </ItemRow>
           ))}
           {items.length === 0 && <p className="text-muted-foreground text-center py-8">No live streams yet.</p>}
         </div>
@@ -661,45 +735,49 @@ function StreamsManager() {
 function NotificationsManager() {
   const { items, loading, remove, refetch } = useCrud("notifications");
   const [showForm, setShowForm] = useState(false);
-  const [form, setForm] = useState({ title: "", message: "", type: "general" });
+  const blank = { title: "", message: "", type: "general" };
+  const [form, setForm] = useState(blank);
+  const [editing, setEditing] = useState<any>(null);
+  const close = () => { setShowForm(false); setEditing(null); setForm(blank); };
+  const edit = (item: any) => {
+    setForm(Object.fromEntries(Object.entries(blank).map(([k, v]) => [k, Array.isArray(item[k]) ? item[k].join(", ") : /_(date|time)$/.test(k) ? toLocal(item[k]) : item[k] ?? v])) as typeof blank);
+    setEditing(item);
+    setShowForm(true);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
   const { toast } = useToast();
   const { user } = useAuth();
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const { error } = await supabase.from("notifications").insert({ ...form, sent_by: user?.id });
+    const { error } = await saveRow("notifications", editing, { ...form, sent_by: user?.id });
     if (error) toast({ title: "Error", description: error.message, variant: "destructive" });
-    else { toast({ title: "Notification sent!" }); setShowForm(false); setForm({ title: "", message: "", type: "general" }); refetch(); }
+    else { toast({ title: editing ? "Changes saved" : "Notification sent!" }); close(); refetch(); }
   };
 
   return (
     <div>
-      <Button onClick={() => setShowForm(!showForm)} className="mb-6 bg-accent text-accent-foreground hover:bg-accent/90">
+      <Button onClick={() => (showForm ? close() : setShowForm(true))} className="mb-6 bg-accent text-accent-foreground hover:bg-accent/90">
         <Plus className="h-4 w-4 mr-2" /> Send Notification
       </Button>
       {showForm && (
-        <form onSubmit={handleSubmit} className="bg-card border border-border rounded-xl p-6 mb-6 space-y-4">
+        <form onSubmit={handleSubmit} className="bg-card border border-border rounded-xl p-6 mb-6 space-y-4 animate-in fade-in slide-in-from-top-4">
+          {editing && <p className="font-semibold text-accent">Editing: {editing.title ?? editing.name}</p>}
           <Input placeholder="Title" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} required />
           <Textarea placeholder="Message" value={form.message} onChange={(e) => setForm({ ...form, message: e.target.value })} required />
           <select className="border border-border rounded-md p-2 bg-background text-foreground w-full" value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value })}>
             {["general", "sermon", "event", "book", "live", "prayer"].map(t => <option key={t} value={t}>{t.charAt(0).toUpperCase() + t.slice(1)}</option>)}
           </select>
           <div className="flex gap-3">
-            <Button type="submit" className="bg-accent text-accent-foreground"><Save className="h-4 w-4 mr-2" /> Send</Button>
-            <Button type="button" variant="outline" onClick={() => setShowForm(false)}><X className="h-4 w-4 mr-2" /> Cancel</Button>
+            <Button type="submit" className="bg-accent text-accent-foreground"><Save className="h-4 w-4 mr-2" /> {editing ? "Save" : "Send"}</Button>
+            <Button type="button" variant="outline" onClick={close}><X className="h-4 w-4 mr-2" /> Cancel</Button>
           </div>
         </form>
       )}
       {loading ? <p className="text-muted-foreground">Loading...</p> : (
         <div className="space-y-3">
           {items.map((n) => (
-            <div key={n.id} className="flex items-center justify-between p-4 rounded-xl bg-card border border-border">
-              <div>
-                <h3 className="font-semibold text-foreground">{n.title}</h3>
-                <p className="text-sm text-muted-foreground">{n.type} • {new Date(n.created_at).toLocaleDateString()}</p>
-              </div>
-              <Button variant="outline" size="sm" onClick={() => remove(n.id)} className="text-destructive"><Trash2 className="h-4 w-4" /></Button>
-            </div>
+            <ItemRow key={n.id} title={n.title} subtitle={<>{n.type} • {new Date(n.created_at).toLocaleDateString()}</>} onEdit={() => edit(n)} onDelete={() => remove(n.id)} />
           ))}
           {items.length === 0 && <p className="text-muted-foreground text-center py-8">No notifications yet.</p>}
         </div>
